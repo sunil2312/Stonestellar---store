@@ -1,0 +1,396 @@
+// Stone Stellar store data model.
+// See the build plan: products, variants, slabs, stock by location,
+// price lists for retail / wholesale / commercial, customers, orders,
+// coupons, promo banners and vendor ad slots.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Staff and customers ----------
+
+enum StaffRole {
+  OWNER
+  MANAGER
+  YARD
+}
+
+model StaffUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         StaffRole @default(YARD)
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  stockMovements StockMovement[]
+}
+
+enum CustomerType {
+  RETAIL
+  WHOLESALE
+  COMMERCIAL
+}
+
+model Customer {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  phone        String?
+  passwordHash String?
+  type         CustomerType @default(RETAIL)
+  companyName  String?
+  taxExempt    Boolean      @default(false)
+  taxCertUrl   String?
+  priceListId  String?
+  priceList    PriceList?   @relation(fields: [priceListId], references: [id])
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  addresses Address[]
+  orders    Order[]
+}
+
+model Address {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  line1      String
+  line2      String?
+  city       String
+  state      String   @default("AZ")
+  postalCode String
+  isDefault  Boolean  @default(false)
+}
+
+// ---------- Catalog ----------
+
+enum ProductKind {
+  BULK // sold by ton, cubic yard, bag or pallet
+  STANDARD // sold each or by box
+  SLAB // unique pieces, one variant per slab
+}
+
+enum SaleUnit {
+  EACH
+  BOX
+  BAG
+  PALLET
+  TON
+  CUBIC_YARD
+  SQ_FT
+  SLAB
+}
+
+model Collection {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String?
+  heroImage   String?
+  sortOrder   Int      @default(0)
+  // Shown only to signed-in wholesale / commercial accounts.
+  tradeOnly   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products ProductCollection[]
+}
+
+model Product {
+  id          String      @id @default(cuid())
+  slug        String      @unique
+  name        String
+  kind        ProductKind
+  material    String // granite, marble, quartzite, travertine, flagstone, river rock...
+  color       String?
+  finish      String? // polished, honed, leathered, tumbled, natural...
+  description String?
+  unit        SaleUnit
+  // Pounds per sale unit, kept for future weight-based delivery pricing.
+  weightLbs   Decimal?    @db.Decimal(10, 2)
+  published   Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  collections ProductCollection[]
+  images      ProductImage[]
+  variants    Variant[]
+
+  @@index([material])
+  @@index([kind])
+}
+
+model ProductCollection {
+  productId    String
+  collectionId String
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@id([productId, collectionId])
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String?
+  variant   Variant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  url       String
+  alt       String
+  width     Int
+  height    Int
+  sortOrder Int      @default(0)
+}
+
+model Variant {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku         String   @unique
+  // Maker's barcode, or one generated from the SKU.
+  barcode     String   @unique
+  size        String? // e.g. "3/4 in minus", "24 x 24 in", "1 ton"
+  thickness   String? // e.g. "2 cm", "3 cm", "1.25 in"
+  // Retail list price in cents. Staff change it in the admin.
+  retailPrice Int
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  slab       Slab?
+  images     ProductImage[]
+  prices     PriceListEntry[]
+  stock      InventoryLevel[]
+  movements  StockMovement[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+}
+
+// One row per physical slab; its variant always has quantity 0 or 1.
+model Slab {
+  id          String  @id @default(cuid())
+  variantId   String  @unique
+  variant     Variant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  lotNumber   String?
+  bundle      String?
+  lengthIn    Decimal @db.Decimal(6, 2)
+  widthIn     Decimal @db.Decimal(6, 2)
+  thicknessCm Decimal @db.Decimal(4, 1)
+}
+
+// ---------- Pricing ----------
+
+model PriceList {
+  id           String       @id @default(cuid())
+  name         String // e.g. "Wholesale", "Commercial"
+  customerType CustomerType
+  createdAt    DateTime     @default(now())
+
+  entries   PriceListEntry[]
+  customers Customer[]
+}
+
+model PriceListEntry {
+  priceListId String
+  variantId   String
+  priceList   PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  variant     Variant   @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  price       Int // cents
+  minQty      Int       @default(1)
+
+  @@id([priceListId, variantId])
+}
+
+// ---------- Inventory ----------
+
+model Location {
+  id        String           @id @default(cuid())
+  name      String           @unique // "Main yard", "Slab warehouse"
+  levels    InventoryLevel[]
+  movements StockMovement[]
+}
+
+model InventoryLevel {
+  variantId  String
+  locationId String
+  variant    Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  // Quantity in the variant's sale unit; decimal for tons and yards.
+  onHand     Decimal  @db.Decimal(12, 2)
+  lowStockAt Decimal? @db.Decimal(12, 2)
+  updatedAt  DateTime @updatedAt
+
+  @@id([variantId, locationId])
+}
+
+enum MovementReason {
+  RECEIVED
+  SOLD
+  COUNT_ADJUSTMENT
+  DAMAGED
+  RETURNED
+  TRANSFER
+  IMPORT
+}
+
+// Every stock change, from the admin, the CSV import, the phone scanner or an order.
+model StockMovement {
+  id         String         @id @default(cuid())
+  variantId  String
+  locationId String
+  variant    Variant        @relation(fields: [variantId], references: [id])
+  location   Location       @relation(fields: [locationId], references: [id])
+  change     Decimal        @db.Decimal(12, 2)
+  reason     MovementReason
+  note       String?
+  staffId    String?
+  staff      StaffUser?     @relation(fields: [staffId], references: [id])
+  orderId    String?
+  createdAt  DateTime       @default(now())
+
+  @@index([variantId, createdAt])
+}
+
+// ---------- Orders ----------
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum Fulfillment {
+  DELIVERY
+  PICKUP
+}
+
+enum PaymentProvider {
+  STRIPE
+  PAYPAL
+}
+
+model Order {
+  id              String           @id @default(cuid())
+  number          Int              @unique @default(autoincrement())
+  customerId      String?
+  customer        Customer?        @relation(fields: [customerId], references: [id])
+  email           String
+  status          OrderStatus      @default(PENDING_PAYMENT)
+  fulfillment     Fulfillment
+  deliveryAddress Json?
+  subtotal        Int // cents
+  discount        Int              @default(0)
+  deliveryFee     Int              @default(0) // flat $399 for now
+  tax             Int              @default(0)
+  total           Int
+  couponId        String?
+  coupon          Coupon?          @relation(fields: [couponId], references: [id])
+  provider        PaymentProvider?
+  providerRef     String? // Stripe PaymentIntent id or PayPal order id
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  items OrderItem[]
+
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId String
+  variant   Variant @relation(fields: [variantId], references: [id])
+  name      String // snapshot at time of sale
+  sku       String
+  unitPrice Int // cents
+  quantity  Decimal @db.Decimal(12, 2)
+  lineTotal Int
+}
+
+model QuoteRequest {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  message   String
+  items     Json?
+  handled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// ---------- Promotions and vendor ads ----------
+
+enum DiscountType {
+  PERCENT
+  AMOUNT
+  FREE_DELIVERY
+}
+
+model Coupon {
+  id               String        @id @default(cuid())
+  code             String        @unique
+  type             DiscountType
+  value            Int // percent (0-100) or cents
+  minOrder         Int? // cents
+  startsAt         DateTime?
+  endsAt           DateTime?
+  usageLimit       Int?
+  perCustomerLimit Int?
+  customerType     CustomerType? // null = everyone
+  active           Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+
+  orders Order[]
+}
+
+enum BannerPlacement {
+  HOME_HERO
+  SALE_SCROLLER
+  COLLECTION_TOP
+}
+
+model PromoBanner {
+  id        String          @id @default(cuid())
+  placement BannerPlacement
+  title     String
+  subtitle  String?
+  imageUrl  String?
+  linkUrl   String?
+  startsAt  DateTime?
+  endsAt    DateTime?
+  sortOrder Int             @default(0)
+  active    Boolean         @default(true)
+}
+
+enum AdSlot {
+  HOME_SPONSORED
+  COLLECTION_SPONSORED
+}
+
+model VendorAd {
+  id         String    @id @default(cuid())
+  vendorName String
+  slot       AdSlot
+  imageUrl   String
+  linkUrl    String
+  startsAt   DateTime?
+  endsAt     DateTime?
+  views      Int       @default(0)
+  clicks     Int       @default(0)
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+}

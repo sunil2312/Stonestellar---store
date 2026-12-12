@@ -1,36 +1,34 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Stone Stellar online store
 
-## Getting Started
+Custom storefront and admin for Stone Stellar LLC: natural stone, slabs and
+landscape materials for retail, commercial and wholesale customers in Arizona.
 
-First, run the development server:
+Stack: Next.js (App Router, Cache Components), TypeScript, Tailwind CSS,
+Postgres with Prisma 7. Stripe and PayPal checkout arrive in week 4.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Run locally
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. Copy `.env.example` to `.env` and set `DATABASE_URL` to a Postgres database.
+2. `npm install`
+3. `npm run db:migrate` to create the tables.
+4. `npm run db:seed` to load the sample catalog and placeholder photos.
+5. `npm run dev` and open http://localhost:3000
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## What is in week 1
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Data model for products, variants, slabs, stock by location, change log,
+  price lists (retail / wholesale / commercial), customers, orders, quotes,
+  coupons, promo banners and vendor ad slots (`prisma/schema.prisma`).
+- Storefront: home page with hero and sale scroller, collection pages with
+  material / size / color / finish filters and price sort, and product pages
+  with a zoomable photo gallery (hover magnifier, full-screen viewer with
+  zoom buttons, mouse wheel, double-click, pinch and drag).
+- Sample catalog of 12 products with stone-textured placeholder images sized
+  like final photos (1600 x 1200). Real photos replace them without layout
+  changes. Names, prices and stock in the seed are examples only.
 
-## Learn More
+## Not yet built
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Admin and login (week 2), CSV import (week 3), cart and payments (week 4),
+wholesale pricing, tax, delivery fee, coupons and banner editor (week 5),
+barcode scanner app and reports (week 6), vendor ad slots (week 7).
